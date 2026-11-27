@@ -1,7 +1,5 @@
 package com.nagy_mark.mygamevault.fragments;
 
-import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -27,7 +25,6 @@ import com.github.mikephil.charting.data.BarEntry;
 import com.github.mikephil.charting.formatter.IndexAxisValueFormatter;
 import com.github.mikephil.charting.formatter.ValueFormatter;
 import com.nagy_mark.mygamevault.R;
-import com.nagy_mark.mygamevault.models.FeedModel;
 import com.nagy_mark.mygamevault.models.FollowRelationship;
 import com.nagy_mark.mygamevault.models.SavedGameModel;
 import com.nagy_mark.mygamevault.network.SupabaseApi;
@@ -90,7 +87,6 @@ public class StatisticsFragment extends Fragment {
 
         if (currentUserId != null) {
             loadGameLibraryStats();
-            loadFeedStats();
             loadSocialStats();
         }
     }
@@ -132,6 +128,11 @@ public class StatisticsFragment extends Fragment {
                     float totalRating = 0;
                     int ratedGamesCount = 0;
 
+                    int[] last12MonthsCompletions = new int[12];
+                    Calendar cal = Calendar.getInstance();
+                    int currentYear = cal.get(Calendar.YEAR);
+                    int currentMonth = cal.get(Calendar.MONTH);
+
                     for (SavedGameModel game : response.body()) {
                         int status = game.getStatusId();
 
@@ -144,6 +145,20 @@ public class StatisticsFragment extends Fragment {
                             }
                             if (status == 3) {
                                 finished++;
+
+                                String dateStr = game.getCreatedAt();
+                                if (dateStr != null && dateStr.length() >= 10) {
+                                    try {
+                                        int year = Integer.parseInt(dateStr.substring(0, 4));
+                                        int monthIndex = Integer.parseInt(dateStr.substring(5, 7)) - 1;
+                                        int monthsAgo = (currentYear - year) * 12 + (currentMonth - monthIndex);
+
+                                        if (monthsAgo >= 0 && monthsAgo < 12) {
+                                            int arrayIndex = 11 - monthsAgo;
+                                            last12MonthsCompletions[arrayIndex]++;
+                                        }
+                                    } catch (Exception ignored) {}
+                                }
                             }
                         }
 
@@ -167,9 +182,12 @@ public class StatisticsFragment extends Fragment {
                     tvInProgressStatistics.setText(String.valueOf(inProgress));
                     tvFinishedStatistics.setText(String.valueOf(finished));
                     tvWishlistStatistics.setText(String.valueOf(wishlist));
+                    tvReviewsStatistics.setText(String.valueOf(ratedGamesCount));
                     tvAvgRatingStatistics.setText(String.format(Locale.getDefault(), "%.1f", avgRating));
                     tvCompletionRateValueStatistics.setText(completionRate + "%");
                     pbCompletionRateStatistics.setProgress(completionRate);
+
+                    updateChartData(last12MonthsCompletions);
                 } else if (isAdded()) {
                     Log.e("API_HIBA", "Library Stats Hiba: " + response.code());
                 }
@@ -179,58 +197,6 @@ public class StatisticsFragment extends Fragment {
             public void onFailure(@NonNull Call<List<SavedGameModel>> call, @NonNull Throwable t) {
                 if (isAdded()) {
                     Log.e("API_HIBA", "Library Stats Hálózati hiba: " + t.getMessage());
-                }
-            }
-        });
-    }
-
-    private void loadFeedStats() {
-        api.getFeedActivities("eq." + currentUserId, "*", "created_at.asc").enqueue(new Callback<List<FeedModel>>() {
-            @Override
-            public void onResponse(@NonNull Call<List<FeedModel>> call, @NonNull Response<List<FeedModel>> response) {
-                if (isAdded() && response.isSuccessful() && response.body() != null) {
-                    int reviewsCount = 0;
-                    int[] last12MonthsCompletions = new int[12];
-
-                    Calendar cal = Calendar.getInstance();
-                    int currentYear = cal.get(Calendar.YEAR);
-                    int currentMonth = cal.get(Calendar.MONTH);
-
-                    for (FeedModel activity : response.body()) {
-                        String type = activity.getActionType();
-                        String dateStr = activity.getCreatedAt();
-
-                        if ("REVIEWED_GAME".equals(type) || "REVIEWED".equals(type)) {
-                            reviewsCount++;
-                        }
-
-                        if ("STATUS_COMPLETED".equals(type) || "FINISHED".equals(type)) {
-                            if (dateStr != null && dateStr.length() >= 10) {
-                                try {
-                                    int year = Integer.parseInt(dateStr.substring(0, 4));
-                                    int monthIndex = Integer.parseInt(dateStr.substring(5, 7)) - 1;
-                                    int monthsAgo = (currentYear - year) * 12 + (currentMonth - monthIndex);
-
-                                    if (monthsAgo >= 0 && monthsAgo < 12) {
-                                        int arrayIndex = 11 - monthsAgo;
-                                        last12MonthsCompletions[arrayIndex]++;
-                                    }
-                                } catch (Exception ignored) {}
-                            }
-                        }
-                    }
-
-                    tvReviewsStatistics.setText(String.valueOf(reviewsCount));
-                    updateChartData(last12MonthsCompletions);
-                } else if (isAdded()) {
-                    Log.e("API_HIBA", "Feed Stats Hiba: " + response.code());
-                }
-            }
-
-            @Override
-            public void onFailure(@NonNull Call<List<FeedModel>> call, @NonNull Throwable t) {
-                if (isAdded()) {
-                    Log.e("API_HIBA", "Feed Stats Hálózati hiba: " + t.getMessage());
                 }
             }
         });
